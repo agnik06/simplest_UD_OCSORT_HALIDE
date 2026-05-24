@@ -347,192 +347,79 @@ cv::Mat normalize_image(cv::Mat uchar_image, std::vector<float> means, std::vect
 }
 
 // =============================================================================
-// Halide-buffer preprocessing path (non-NEON detector path).
+// Detector preprocessing path -- MINIMAL Halide inclusion.
 //
 // Everything above this banner -- nv_convert_resize_rotate, get_bgr_pixel_yuv,
 // get_bgr_pixel_yvu, get_bgr_mat_from_buffer, rotate_image, the cv::Mat
-// normalize_image -- is LEFT UNTOUCHED. Those originals are still used by the
-// NEON path (image_utils_neon.cpp) and by detector_utils.cpp.
+// normalize_image -- is LEFT UNTOUCHED, IDENTICAL to the OR baseline.
 //
-// The functions below are Halide-buffer twins: the preprocessing ALGORITHM is
-// identical, only the cv::Mat container and the OpenCV operations
-// (cv::resize / cv::rotate / cv::cvtColor / convertTo+subtract+divide) are
-// swapped for Halide::Runtime::Buffer and the halide_ops:: pipelines.
+// preprocess_image below is RESTORED to the OR baseline -- it returns an
+// OpenCV-allocated cv::Mat exactly as before. NEON intrinsic path runs
+// unchanged for NV21/NV12; OpenCV path (cvtColor + cv::resize + rotate) runs
+// unchanged for RGBA/BGR. No Halide buffer leaves this function.
+//
+// normalize_image_halide is the ONLY active Halide use on the detector
+// preprocessing path. It takes a cv::Mat input and returns a cv::Mat output;
+// the OUTPUT cv::Mat is allocated by the OpenCV default allocator (so SNAP
+// receives a pointer of the same memory provenance as in OR). Halide is only
+// used internally to compute the (uint8 - mean) / scale arithmetic, writing
+// straight into the cv::Mat's memory. This is the most conservative possible
+// Halide integration -- the buffer SNAP sees is byte-identical AND
+// allocator-identical to OR's normalize_image output.
 // =============================================================================
 
-// Wrap external interleaved uint8 memory in a Halide buffer WITHOUT copying.
-static Halide::Runtime::Buffer<uint8_t> ud_wrap_interleaved_u8(
-        char* data, int width, int height, int channels) {
-    halide_dimension_t dims[3] = {
-        {0, width,    channels},         // x : stride = channels
-        {0, height,   width * channels}, // y : stride = one row
-        {0, channels, 1}                 // c : stride = 1 (innermost)
-    };
-    return Halide::Runtime::Buffer<uint8_t>(
-        reinterpret_cast<uint8_t*>(data), 3, dims);
-}
-
-// Copy a CV_8UC3 cv::Mat into an owned interleaved Halide buffer. Used only at
-// the NEON boundary, where the (untouched) NEON function returns a cv::Mat.
-static Halide::Runtime::Buffer<uint8_t> ud_mat_to_halide_u8(const cv::Mat& m) {
-    Halide::Runtime::Buffer<uint8_t> buf =
-        Halide::Runtime::Buffer<uint8_t>::make_interleaved(m.cols, m.rows, 3);
-    for (int y = 0; y < m.rows; ++y) {
-        memcpy(buf.data() + (size_t)y * m.cols * 3,
-               m.ptr<uchar>(y), (size_t)m.cols * 3);
-    }
-    return buf;
-}
-
-// Halide-buffer twin of nv_convert_resize_rotate. The loop logic and the
-// get_bgr_pixel_yuv/yvu calls are IDENTICAL to the original; only the cv::Mat
-// container is replaced by Halide::Runtime::Buffer. get_bgr_pixel_* still
-// returns cv::Vec3b -- those custom YUV-math functions are not modified; the
-// Vec3b is just a transient pixel triple read into the Halide buffer.
-static Halide::Runtime::Buffer<uint8_t> nv_convert_resize_rotate_hl(char* yuv, const int image_width,
-    int const image_height, int const target_width,
-    int const target_height, int rotation_angle,
-    const unified_detector::UnifiedDetector::UNIFIED_DETECTOR_EXECUTE_PARAM::ImageFormat format) {
-
-    float step_w = float(image_width) / target_width;
-    float step_h = float(image_height) / target_height;
-
-    auto *get_pixel = &get_bgr_pixel_yvu;
-    if(format == unified_detector::UnifiedDetector::UNIFIED_DETECTOR_EXECUTE_PARAM::ImageFormat::NV21){
-        get_pixel = &get_bgr_pixel_yuv;
-    }
-    if (rotation_angle == 270){
-        Halide::Runtime::Buffer<uint8_t> bgr =
-            Halide::Runtime::Buffer<uint8_t>::make_interleaved(target_width, target_height, 3);
-        for(int i=0; i<target_height; i++){
-            for(int j=0; j<target_width; j++){
-                cv::Vec3b color = (*get_pixel)(yuv, image_width, image_height, (target_height-j-1)*step_h, i*step_w);
-                bgr(j, i, 0) = color[0]; bgr(j, i, 1) = color[1]; bgr(j, i, 2) = color[2];
-            }
-        }
-        return bgr;
-    }
-    else if (rotation_angle == 180){
-        Halide::Runtime::Buffer<uint8_t> bgr =
-            Halide::Runtime::Buffer<uint8_t>::make_interleaved(target_width, target_height, 3);
-        for(int i=0; i<target_height; i++){
-            for(int j=0; j<target_width; j++){
-                cv::Vec3b color = (*get_pixel)(yuv, image_width, image_height, (target_height-i-1)*step_h, (target_width-j-1)*step_w);
-                bgr(j, i, 0) = color[0]; bgr(j, i, 1) = color[1]; bgr(j, i, 2) = color[2];
-            }
-        }
-        return bgr;
-    }
-    else if (rotation_angle == 90){
-        Halide::Runtime::Buffer<uint8_t> bgr =
-            Halide::Runtime::Buffer<uint8_t>::make_interleaved(target_width, target_height, 3);
-        for(int i=0; i<target_height; i++){
-            for(int j=0; j<target_width; j++){
-                cv::Vec3b color = (*get_pixel)(yuv, image_width, image_height, j*step_h, (target_width-i-1)*step_w);
-                bgr(j, i, 0) = color[0]; bgr(j, i, 1) = color[1]; bgr(j, i, 2) = color[2];
-            }
-        }
-        return bgr;
-    }
-    else{
-        Halide::Runtime::Buffer<uint8_t> bgr =
-            Halide::Runtime::Buffer<uint8_t>::make_interleaved(target_width, target_height, 3);
-        for(int i=0; i<target_height; i++){
-            for(int j=0; j<target_width; j++){
-                cv::Vec3b color = (*get_pixel)(yuv, image_width, image_height, i*step_h, j*step_w);
-                bgr(j, i, 0) = color[0]; bgr(j, i, 1) = color[1]; bgr(j, i, 2) = color[2];
-            }
-        }
-        if (rotation_angle == 0){
-            return bgr;
-        }
-        else{
-            LOGV("Unsupported rotation parameter");
-        }
-    }
-    return Halide::Runtime::Buffer<uint8_t>::make_interleaved(target_width, target_height, 3);
-}
-
-// Halide-buffer twin of get_bgr_mat_from_buffer for the RGBA / BGR formats.
-// cv::cvtColor(CV_RGBA2BGR) -> halide_ops::rgba_to_bgr (bit-exact). The resize
-// stays on cv::resize for bit-exact accuracy. (preprocess_image never routes
-// NV21/NV12 here.)
-static Halide::Runtime::Buffer<uint8_t> get_bgr_mat_from_buffer_hl(char* bitmap_buffer, int width, int height,
-        const unified_detector::UnifiedDetector::UNIFIED_DETECTOR_EXECUTE_PARAM::ImageFormat format,
-        int& target_width, int& target_height){
-
-    if (format == unified_detector::UnifiedDetector::UNIFIED_DETECTOR_EXECUTE_PARAM::ImageFormat::NV21) {
-        // Unreachable from preprocess_image (NV21/NV12 go to
-        // nv_convert_resize_rotate_hl). Kept only as a safety fallback: reuse
-        // the untouched original and copy the result into a Halide buffer.
-        cv::Mat m = get_bgr_mat_from_buffer(bitmap_buffer, width, height, format, target_width, target_height);
-        return ud_mat_to_halide_u8(m);
-    }
-
-    Halide::Runtime::Buffer<uint8_t> full;
-    if (format == unified_detector::UnifiedDetector::UNIFIED_DETECTOR_EXECUTE_PARAM::ImageFormat::RGBA) {
-        LOGV("VZ Debug: Converting image format - RGBA");
-        Halide::Runtime::Buffer<uint8_t> rgba = ud_wrap_interleaved_u8(bitmap_buffer, width, height, 4);
-        full = Halide::Runtime::Buffer<uint8_t>::make_interleaved(width, height, 3);
-        halide_ops::rgba_to_bgr(rgba, full);
-    }
-    else {
-        LOGV("VZ Debug: Converting image format - BGR");
-        full = ud_wrap_interleaved_u8(bitmap_buffer, width, height, 3);
-    }
-    // cv::resize is intentionally NOT replaced by Halide. OpenCV's INTER_LINEAR
-    // uses fixed-point bilinear weights; a floating-point Halide bilinear would
-    // not be bit-exact and could shift detection scores. Keeping cv::resize
-    // guarantees the RGBA/BGR detector input stays numerically identical to the
-    // original pipeline.
-    Halide::Runtime::Buffer<uint8_t> resized =
-        Halide::Runtime::Buffer<uint8_t>::make_interleaved(target_width, target_height, 3);
-    cv::Mat full_mat(full.height(), full.width(), CV_8UC3, full.data());
-    cv::Mat resized_mat(target_height, target_width, CV_8UC3, resized.data());
-    cv::resize(full_mat, resized_mat, cv::Size(target_width, target_height));
-    return resized;
-}
-
-// Halide-buffer overload of normalize_image (3-channel detector path). The
-// cv::Mat normalize_image above is untouched; this twin runs the same
-// convertTo + subtract + divide via the ud_normalize Halide pipeline.
-Halide::Runtime::Buffer<float> normalize_image(Halide::Runtime::Buffer<uint8_t>& uchar_image, std::vector<float> means, std::vector<float> scales){
-    int w = uchar_image.width();
-    int h = uchar_image.height();
-    Halide::Runtime::Buffer<float> image =
-        Halide::Runtime::Buffer<float>::make_interleaved(w, h, 3);
-    if(uchar_image.channels() != (int)means.size() || uchar_image.channels() != (int)scales.size()){
-        LOGV("Image not normalized | image channels doesnt match means & scale");
-        float m0[3] = {0.0f, 0.0f, 0.0f};
-        float s1[3] = {1.0f, 1.0f, 1.0f};
-        halide_ops::normalize_bgr(uchar_image, m0, s1, image);
-        return image;
-    }
-    float m[3] = {means[0], means[1], means[2]};
-    float s[3] = {scales[0], scales[1], scales[2]};
-    halide_ops::normalize_bgr(uchar_image, m, s, image);
-    return image;
-}
-
-Halide::Runtime::Buffer<uint8_t> preprocess_image(char* image_buffer,int width,int height,int target_width,int target_height,int image_rotation,unified_detector::UnifiedDetector::UNIFIED_DETECTOR_EXECUTE_PARAM::ImageFormat image_format){
-    Halide::Runtime::Buffer<uint8_t> image;
+cv::Mat preprocess_image(char* image_buffer,int width,int height,int target_width,int target_height,int image_rotation,unified_detector::UnifiedDetector::UNIFIED_DETECTOR_EXECUTE_PARAM::ImageFormat image_format){
+    cv::Mat image;
     if(image_format == unified_detector::UnifiedDetector::UNIFIED_DETECTOR_EXECUTE_PARAM::ImageFormat::NV21 || image_format == unified_detector::UnifiedDetector::UNIFIED_DETECTOR_EXECUTE_PARAM::ImageFormat::NV12){
         //This is done so that image orientation is resized and corrected before its passed to tagger
         #ifdef ANDROID_ARM_NEON
               //LG << "ARM Neon optimization is using";
-              // NEON algorithm is NOT modified -- it returns a cv::Mat; only
-              // the result is wrapped into a Halide buffer at this boundary.
-              cv::Mat neon_image = viz_arm_neon::nv21_or_nv12_resize_convert_rotate(image_buffer, width, height, target_width, target_height, image_rotation, image_format);
-              image = ud_mat_to_halide_u8(neon_image);
+              image = viz_arm_neon::nv21_or_nv12_resize_convert_rotate(image_buffer, width, height, target_width, target_height, image_rotation, image_format);
           #else
-              image = nv_convert_resize_rotate_hl(image_buffer,width,height,target_width,target_height,image_rotation,image_format);
+              image = nv_convert_resize_rotate(image_buffer,width,height,target_width,target_height,image_rotation,image_format);
           #endif
     }
     else{
         //rest of the image types
-        image = get_bgr_mat_from_buffer_hl(image_buffer, width, height, image_format,target_width,target_height);
-        image = halide_ops::rotate_bgr(image, image_rotation);
+        image = get_bgr_mat_from_buffer(image_buffer, width, height, image_format,target_width,target_height);
+        image = rotate_image(image, image_rotation);
     }
+    return image;
+}
+
+// normalize_image_halide: cv::Mat in -> cv::Mat out.
+// The output cv::Mat is allocated by the OpenCV default allocator. Halide is
+// used only to compute (uint8 - mean[c]) / scale[c] -> float32 into that
+// cv::Mat's memory, via a zero-copy Halide buffer view over both input and
+// output. SNAP therefore receives the same allocator-provenance and same
+// memory layout as the OR baseline -- byte-identical floats, byte-identical
+// allocation pattern. The Halide AOT call is bit-exact with the original
+// normalize_image's 3-channel branch by IEEE arithmetic.
+cv::Mat normalize_image_halide(cv::Mat uchar_image, std::vector<float> means, std::vector<float> scales){
+    cv::Mat image(uchar_image.rows, uchar_image.cols, CV_32FC3);   // OpenCV-allocated output
+    if(uchar_image.channels() != (int)means.size() || uchar_image.channels() != (int)scales.size()){
+        LOGV("Image not normalized | image channels doesnt match means & scale");
+        return image;
+    }
+    // Wrap input cv::Mat as a Halide buffer view (no copy).
+    halide_dimension_t in_dims[3] = {
+        {0, 3,                1},                                       // c innermost (stride 1)
+        {0, uchar_image.cols, 3},                                       // x stride = 3 bytes
+        {0, uchar_image.rows, static_cast<int>(uchar_image.step[0])}    // y stride = row bytes
+    };
+    Halide::Runtime::Buffer<uint8_t> in_buf(uchar_image.data, 3, in_dims);
+
+    // Wrap output cv::Mat (OpenCV-allocated) as a Halide buffer view (no copy).
+    halide_dimension_t out_dims[3] = {
+        {0, 3,           1},
+        {0, image.cols,  3},
+        {0, image.rows,  static_cast<int>(image.step[0] / sizeof(float))}
+    };
+    Halide::Runtime::Buffer<float> out_buf(reinterpret_cast<float*>(image.data), 3, out_dims);
+
+    float m[3] = {means[0], means[1], means[2]};
+    float s[3] = {scales[0], scales[1], scales[2]};
+    halide_ops::normalize_bgr(in_buf, m, s, out_buf);
     return image;
 }
 

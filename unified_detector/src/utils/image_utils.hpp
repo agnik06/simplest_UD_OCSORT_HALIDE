@@ -101,23 +101,31 @@ bool checkSimilarColor(const cv::Mat &img);
  */
 
 
- /**
-  * Detector preprocessing entry point.
-  *
-  * Returns the preprocessed BGR image as an INTERLEAVED Halide buffer
-  * (channel innermost -- the same memory layout as the cv::Mat CV_8UC3 it
-  * used to return). The routing algorithm is unchanged; only the cv::Mat
-  * container and the OpenCV operations are replaced by Halide.
+ /*
+  * preprocess_image: UNCHANGED FROM OR BASELINE. Returns an OpenCV-allocated
+  * cv::Mat CV_8UC3 BGR image. Halide is NOT used here -- the NEON intrinsic
+  * path (NV21/NV12) and the OpenCV path (RGBA/BGR) run exactly as in OR.
   */
- Halide::Runtime::Buffer<uint8_t> preprocess_image(char* image_buffer,int width,int height,int target_width,int target_height,int image_rotation,unified_detector::UnifiedDetector::UNIFIED_DETECTOR_EXECUTE_PARAM::ImageFormat image_format);
+ cv::Mat preprocess_image(char* image_buffer,int width,int height,int target_width,int target_height,int image_rotation,unified_detector::UnifiedDetector::UNIFIED_DETECTOR_EXECUTE_PARAM::ImageFormat image_format);
  cv::Mat get_cropped_image(cv::Mat image, unified_detector::Rectangle crop_rect);
  cv::Mat& cropResizeBGR(char* image, int width, int height, int left, int top, int right, int bottom, int target_width, int target_height, cv::Mat& preprocessed_image);
- /* Original cv::Mat normalize_image -- UNTOUCHED, still used by NNet.cpp. */
+ /* Original cv::Mat normalize_image -- UNTOUCHED, still used by NNet.cpp and others. */
  cv::Mat normalize_image(cv::Mat uchar_image, std::vector<float> means, std::vector<float> scales);
  /*
-  * Halide-buffer overload of normalize_image used by the detector path.
-  * Performs (uint8 - mean) / scale on an interleaved 3-channel buffer and
-  * returns an interleaved CV_32FC3-equivalent float buffer.
+  * normalize_image_halide: minimal Halide inclusion for the detector path.
+  *
+  * Signature mirrors normalize_image (cv::Mat in -> cv::Mat out). The OUTPUT
+  * cv::Mat is allocated by the OpenCV default allocator -- exactly the same
+  * memory provenance as OR's normalize_image. Halide only writes into that
+  * cv::Mat's memory via the ud_normalize AOT pipeline.
+  *
+  * This is the safest possible Halide integration: SNAP receives a pointer
+  * to OpenCV-allocated memory (same as OR), so any SNAP / GPU sensitivity to
+  * memory allocator / region / alignment cannot be triggered by the Halide
+  * code path.
+  *
+  * Bit-exact with normalize_image (3-channel branch): same subtract + divide
+  * arithmetic, written into the same cv::Mat layout.
   */
- Halide::Runtime::Buffer<float> normalize_image(Halide::Runtime::Buffer<uint8_t>& uchar_image, std::vector<float> means, std::vector<float> scales);
+ cv::Mat normalize_image_halide(cv::Mat uchar_image, std::vector<float> means, std::vector<float> scales);
  #endif //__IMAGE_UTILS__

@@ -32,28 +32,18 @@ LOCAL_SRC_FILES := $(THIRD_PARTY_LIBS_PATH)/stl_libc++/libs/$(TARGET_ARCH_ABI)/l
 include $(PREBUILT_SHARED_LIBRARY)
 
 #------------------------------------------------------
-# Halide AOT preprocessing ops (detector preprocessing path).
-# UNCOMMENT the three prebuilt blocks below AND the two marked lines inside the
-# UnifiedDetector.camera.samsung module ONCE the AOT artifacts exist under
+# Halide AOT preprocessing (detector normalize step ONLY -- minimal Halide).
+# UNCOMMENT the prebuilt block below AND the two marked lines inside the
+# UnifiedDetector.camera.samsung module ONCE the AOT artifact exists under
 # unified_detector/third_party/halide/libs/$(TARGET_ARCH_ABI)/ -- generate
-# them with unified_detector/halide_gen/Makefile (see its README.md).
+# it with unified_detector/halide_gen/Makefile (see its README.md).
 # Until then the engine builds fine with the OpenCV fallback and behavior is
 # identical to the unmodified codebase. The Halide INCLUDE path is added
-# unconditionally below because image_utils.hpp always includes HalideBuffer.h.
+# unconditionally below because halide_ops.hpp always includes HalideBuffer.h.
 #
 # include $(CLEAR_VARS)
 # LOCAL_MODULE := UD_NORMALIZE_AOT
 # LOCAL_SRC_FILES := $(ENGINE_THIRD_PARTY_LIBS_PATH)/halide/libs/$(TARGET_ARCH_ABI)/libud_normalize_aot.a
-# include $(PREBUILT_STATIC_LIBRARY)
-#
-# include $(CLEAR_VARS)
-# LOCAL_MODULE := UD_ROTATE_AOT
-# LOCAL_SRC_FILES := $(ENGINE_THIRD_PARTY_LIBS_PATH)/halide/libs/$(TARGET_ARCH_ABI)/libud_rotate_aot.a
-# include $(PREBUILT_STATIC_LIBRARY)
-#
-# include $(CLEAR_VARS)
-# LOCAL_MODULE := UD_RGBA2BGR_AOT
-# LOCAL_SRC_FILES := $(ENGINE_THIRD_PARTY_LIBS_PATH)/halide/libs/$(TARGET_ARCH_ABI)/libud_rgba2bgr_aot.a
 # include $(PREBUILT_STATIC_LIBRARY)
 
 #------------------------------------------------------
@@ -124,8 +114,8 @@ endif
 
 LOCAL_SHARED_LIBRARIES += OPENCV_HQ
 LOCAL_SHARED_LIBRARIES += STL_LIBC++
-# Halide AOT preprocessing: UNCOMMENT once third_party/halide/ artifacts exist.
-#LOCAL_STATIC_LIBRARIES += UD_NORMALIZE_AOT UD_ROTATE_AOT UD_RGBA2BGR_AOT
+# Halide AOT preprocessing: UNCOMMENT once third_party/halide/ artifact exists.
+#LOCAL_STATIC_LIBRARIES += UD_NORMALIZE_AOT
 
 LOCAL_C_INCLUDES := $(OPENCV_INC_PATH) \
 					$(JSON_CPP_INCLUDE) \

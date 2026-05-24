@@ -348,8 +348,7 @@
   //this->detector_net->get_target_dimen(target_width, target_height);
   #ifdef DUMPBOX //Input image with detector boxes ; need to keep tese dumps on always
   {
-    Halide::Runtime::Buffer<uint8_t> dump_image_hl = preprocess_image(image_buffer, width, height, width, height, 0, image_format);
-    cv::Mat dump_image(dump_image_hl.height(), dump_image_hl.width(), CV_8UC3, dump_image_hl.data());
+    cv::Mat dump_image = preprocess_image(image_buffer, width, height, width, height, 0, image_format);
     LG << "dump original image";
       char buffer[100];
       sprintf(buffer, "/data/vendor/camera/uod_original/%d.jpg", original_image_cnt++);
@@ -363,10 +362,7 @@
 #endif //DUMPBOX
   std::string detector = "detector";
   auto preprocess_start_time = CURRENT_TIME;
-  Halide::Runtime::Buffer<uint8_t> image_hl = preprocess_image(image_buffer, width, height, target_width, target_height, image_rotation, image_format);
-  // Preprocessing is done -- hand the result back as a cv::Mat header (no copy)
-  // so the rest of the detector path is byte-for-byte the original code.
-  cv::Mat image(image_hl.height(), image_hl.width(), CV_8UC3, image_hl.data());
+  cv::Mat image = preprocess_image(image_buffer, width, height, target_width, target_height, image_rotation, image_format);
   //bool forward_pass_status = this->detector_net->forward_pass(image, detector);
   #ifdef DUMPBOX //Input image with detector boxes ; need to keep tese dumps on always
   {
@@ -381,9 +377,7 @@
                   
   }
 #endif //DUMPBOX
-  Halide::Runtime::Buffer<float> target_image_hl = normalize_image(image_hl, {128.0,128.0,128.0}, {1.0,1.0,1.0});
-  // Normalization done -- cv::Mat header over the float buffer (no copy).
-  cv::Mat target_image(target_image_hl.height(), target_image_hl.width(), CV_32FC3, target_image_hl.data());
+  cv::Mat target_image = normalize_image_halide(image, {128.0,128.0,128.0}, {1.0,1.0,1.0});
   std::vector<snap::DataBuffer> inputs, outputs;
   snap_utils::prepare_snap_input(target_image, inputs, 384,384,3, this->detector_compute_unit, detector);
   #ifdef TESTING
@@ -469,8 +463,7 @@
   int target_width=384;
   #ifdef DUMPBOX //Input image with detector boxes ; need to keep tese dumps on always
     {
-      Halide::Runtime::Buffer<uint8_t> dump_image_hl = preprocess_image(image_buffer, width, height, width, height, 0, image_format);
-      cv::Mat dump_image(dump_image_hl.height(), dump_image_hl.width(), CV_8UC3, dump_image_hl.data());
+      cv::Mat dump_image = preprocess_image(image_buffer, width, height, width, height, 0, image_format);
       LG << "dump original image";
         char buffer[100];
         sprintf(buffer, "/data/vendor/camera/uod_original/%d.jpg", original_image_cnt++);
@@ -485,10 +478,7 @@
   //this->classifier_net->get_target_dimen(target_width, target_height);
   std::string classifier = "classifier";
   auto preprocess_start_time = CURRENT_TIME;
-  Halide::Runtime::Buffer<uint8_t> image_hl = preprocess_image(image_buffer, width, height, target_width, target_height, image_rotation, image_format);
-  // Preprocessing is done -- hand the result back as a cv::Mat header (no copy)
-  // so the rest of the detector path is byte-for-byte the original code.
-  cv::Mat image(image_hl.height(), image_hl.width(), CV_8UC3, image_hl.data());
+  cv::Mat image = preprocess_image(image_buffer, width, height, target_width, target_height, image_rotation, image_format);
   #ifdef DUMPBOX //Input image with detector boxes ; need to keep tese dumps on always
     {
       LG << "dump preprossed image";
@@ -506,8 +496,7 @@
   cv::Mat roi_image;
   
   //cropResizeBGR((char*)image.data, target_width, target_height, 0, 0, target_width-1, target_height-1, target_width, target_height, preprocessed_image);
-  Halide::Runtime::Buffer<float> target_image_hl = normalize_image(image_hl, {128.0, 128.0, 128.0}, {1.0, 1.0, 1.0});
-  cv::Mat target_image(target_image_hl.height(), target_image_hl.width(), CV_32FC3, target_image_hl.data());
+  cv::Mat target_image = normalize_image_halide(image, {128.0, 128.0, 128.0}, {1.0, 1.0, 1.0});
 	
   std::vector<snap::DataBuffer> inputs, outputs;
 
