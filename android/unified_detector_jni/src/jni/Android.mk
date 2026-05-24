@@ -14,6 +14,7 @@ IMAGE_SEGMENTER_INCLUDE := $(ENGINE_BASE_PATH)/include/unified_detector
 ENGINE_CORE_INCLUDE 	:= $(ENGINE_SRC_PATH)/core
 ENGINE_SRC_INCLUDE	 	:= $(ENGINE_SRC_PATH)/
 ENGINE_TRACKER_INCLUDE  := $(ENGINE_SRC_PATH)/detector/tracker
+HALIDE_INC_PATH 		:= $(ENGINE_THIRD_PARTY_LIBS_PATH)/halide/include
 #HOTA_SRC_INCLUDE		:= $(ENGINE_SRC_PATH)/utils/hota
 #------------------------------------------------------
 include $(CLEAR_VARS)
@@ -29,6 +30,31 @@ LOCAL_MODULE := STL_LIBC++
 LOCAL_LDLIBS := -llog
 LOCAL_SRC_FILES := $(THIRD_PARTY_LIBS_PATH)/stl_libc++/libs/$(TARGET_ARCH_ABI)/libc++.so
 include $(PREBUILT_SHARED_LIBRARY)
+
+#------------------------------------------------------
+# Halide AOT preprocessing ops (detector preprocessing path).
+# UNCOMMENT the three prebuilt blocks below AND the two marked lines inside the
+# UnifiedDetector.camera.samsung module ONCE the AOT artifacts exist under
+# unified_detector/third_party/halide/libs/$(TARGET_ARCH_ABI)/ -- generate
+# them with unified_detector/halide_gen/Makefile (see its README.md).
+# Until then the engine builds fine with the OpenCV fallback and behavior is
+# identical to the unmodified codebase. The Halide INCLUDE path is added
+# unconditionally below because image_utils.hpp always includes HalideBuffer.h.
+#
+# include $(CLEAR_VARS)
+# LOCAL_MODULE := UD_NORMALIZE_AOT
+# LOCAL_SRC_FILES := $(ENGINE_THIRD_PARTY_LIBS_PATH)/halide/libs/$(TARGET_ARCH_ABI)/libud_normalize_aot.a
+# include $(PREBUILT_STATIC_LIBRARY)
+#
+# include $(CLEAR_VARS)
+# LOCAL_MODULE := UD_ROTATE_AOT
+# LOCAL_SRC_FILES := $(ENGINE_THIRD_PARTY_LIBS_PATH)/halide/libs/$(TARGET_ARCH_ABI)/libud_rotate_aot.a
+# include $(PREBUILT_STATIC_LIBRARY)
+#
+# include $(CLEAR_VARS)
+# LOCAL_MODULE := UD_RGBA2BGR_AOT
+# LOCAL_SRC_FILES := $(ENGINE_THIRD_PARTY_LIBS_PATH)/halide/libs/$(TARGET_ARCH_ABI)/libud_rgba2bgr_aot.a
+# include $(PREBUILT_STATIC_LIBRARY)
 
 #------------------------------------------------------
 include $(CLEAR_VARS)
@@ -73,6 +99,8 @@ LOCAL_CFLAGS += -fno-var-tracking
 #LOCAL_CFLAGS += -DTILING
 #LOCAL_CFLAGS += -mfpu=neon
 LOCAL_CFLAGS += -DANDROID_ARM_NEON=TRUE
+# Halide AOT preprocessing: UNCOMMENT once third_party/halide/ artifacts exist.
+#LOCAL_CFLAGS += -DUSE_HALIDE_PREPROCESS
 LOCAL_CFLAGS += -Wno-non-c-typedef-for-linkage
 LOCAL_CFLAGS += -Wno-return-type-c-linkage
 #LOCAL_CFLAGS += -Wvla-cxx-extension
@@ -96,6 +124,8 @@ endif
 
 LOCAL_SHARED_LIBRARIES += OPENCV_HQ
 LOCAL_SHARED_LIBRARIES += STL_LIBC++
+# Halide AOT preprocessing: UNCOMMENT once third_party/halide/ artifacts exist.
+#LOCAL_STATIC_LIBRARIES += UD_NORMALIZE_AOT UD_ROTATE_AOT UD_RGBA2BGR_AOT
 
 LOCAL_C_INCLUDES := $(OPENCV_INC_PATH) \
 					$(JSON_CPP_INCLUDE) \
@@ -105,7 +135,8 @@ LOCAL_C_INCLUDES := $(OPENCV_INC_PATH) \
 					$(ENGINE_CORE_INCLUDE) \
 					$(ENGINE_SRC_INCLUDE) \
 					$(ENGINE_TRACKER_INCLUDE) \
-					$(STL_INCLUDE)
+					$(STL_INCLUDE) \
+					$(HALIDE_INC_PATH)
 
 FILE_LIST := $(wildcard $(ENGINE_SRC_PATH)/*.cpp)
 FILE_LIST += $(wildcard $(ENGINE_SRC_PATH)/**/*.cpp)
@@ -145,7 +176,8 @@ LOCAL_C_INCLUDES := $(OPENCV_INC_PATH) \
 					$(JSON_CPP_INCLUDE) \
 					$(STL_INCLUDE) \
 					$(IMAGE_SEGMENTER_INCLUDE) \
-					$(ENGINE_CORE_INCLUDE)
+					$(ENGINE_CORE_INCLUDE) \
+					$(HALIDE_INC_PATH)
 
 LOCAL_SRC_FILES := $(LOCAL_PATH)/jni_wrapper_utils.cpp $(LOCAL_PATH)/UnifiedDetectorJNI.cpp
 #LOCAL_SRC_FILES := $(wildcard $(ENGINE_SRC_PATH)/**/**/*.c) $(LOCAL_PATH)/jni_wrapper_utils.cpp $(LOCAL_PATH)/ImageSegmenterJNI.cpp

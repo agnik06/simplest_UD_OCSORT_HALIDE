@@ -3,7 +3,8 @@ set(LIB_NAME "ImageSegmenter")
 project(${LIB_NAME})
 include(CheckCXXCompilerFlag)
 CHECK_CXX_COMPILER_FLAG("-std=c++11" COMPILER_SUPPORTS_CXX11)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11 -pthread")
+# C++17 is required by third_party/halide/include/HalideBuffer.h.
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17 -pthread")
 
 set(BUILD_x86_TESTER TRUE)
 
@@ -17,6 +18,8 @@ find_package(OpenCV REQUIRED)
 include_directories(${OpenCV_INCLUDE_DIRS})
 include_directories(${CMAKE_SOURCE_DIR}/third_party/DLInterface/include)
 include_directories(${CMAKE_SOURCE_DIR}/third_party/json)
+# HalideBuffer.h (always needed); AOT headers only used with -DUSE_HALIDE_PREPROCESS.
+include_directories(${CMAKE_SOURCE_DIR}/third_party/halide/include)
 # include_directories(${CMAKE_SOURCE_DIR}/third_party/snap_libs/include)
 
 include_directories(${CMAKE_SOURCE_DIR}/include/image_segmentation)
