@@ -19,7 +19,7 @@
 //
 // cv::resize, cv::cvtColor, cv::rotate, NEON intrinsics, and custom loops are
 // deliberately NOT ported. They either cannot be matched bit-exactly by Halide
-// (cv::resize fixed-point bilinear) or they would mean modifying the team's
+// (cv::resize fixed-point bilinear) or they would mean modifying the
 // hand-tuned algorithms.
 //
 // This file is HOST-SIDE ONLY. Compiled on Linux/WSL into a generator plugin;
